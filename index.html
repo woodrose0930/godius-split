@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Godius 分配計算機</title>
+<meta name="description" content="取引板の手数料を差し引いて、パーティの1人あたりの分配額を計算します。">
+<style>
+:root{
+  --ground:#dfe9e1; --sheet:#f6faf6; --ink:#15322a; --soft:#4b665c; --rule:#b4cbbd;
+  --share-a:#2f7a5f; --share-b:#5a9c80; --stamp:#b8372b; --field:#ffffff; --on:#ffffff;
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme:dark){:root{
+  --ground:#0e1c18; --sheet:#162a24; --ink:#e3f0e8; --soft:#9dbbad;
+  --rule:#365347; --share-a:#57b28f; --share-b:#37816a; --stamp:#f0887c; --field:#0f211c; --on:#0b1f18;
+}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--ground);color:var(--ink);line-height:1.6;
+  font-family:"Hiragino Sans","Yu Gothic UI","Noto Sans JP","Noto Sans CJK JP",Meiryo,sans-serif;font-size:16px}
+main{max-width:980px;margin:0 auto;padding:20px 16px 48px}
+h1,h2{font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP","Noto Serif CJK JP",serif;line-height:1.3;margin:0}
+h1{font-size:1.6rem}
+h2{font-size:1.1rem;margin-bottom:12px}
+.lead{margin:4px 0 20px;color:var(--soft);font-size:.9rem}
+.cols{display:grid;gap:20px}
+.cols>*{min-width:0}
+@media(min-width:800px){.cols{grid-template-columns:1fr 1fr;align-items:start}.result{position:sticky;top:20px}}
+section{padding-bottom:20px;margin-bottom:20px;border-bottom:1px solid var(--rule)}
+form section:last-child{border:0;margin:0}
+label,.lab{display:block;font-size:.85rem;color:var(--soft);margin-bottom:4px}
+input,select,button{font:inherit;color:inherit}
+input,select{width:100%;min-width:0;height:46px;padding:0 12px;background:var(--field);border:1px solid var(--rule);border-radius:4px}
+input.num{font-variant-numeric:tabular-nums;text-align:right}
+button{min-height:46px;padding:0 14px;border:1px solid var(--share-a);background:transparent;border-radius:4px;cursor:pointer;white-space:nowrap}
+button.main{background:var(--share-a);color:var(--on);font-weight:700}
+button.plain{border-color:transparent;color:var(--soft);padding:0;text-decoration:underline;text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--share-b);outline-offset:2px}
+.item{margin-bottom:18px}
+.field{margin-bottom:10px}
+.price{display:flex;gap:8px}
+.price input{flex:1}
+.read{font-size:.82rem;color:var(--soft);min-height:1.4em;text-align:right;font-variant-numeric:tabular-nums}
+.read.err{color:var(--stamp)}
+.row{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between}
+.stepper{display:flex;gap:8px;max-width:240px}
+.stepper button{flex:none;width:52px;font-size:1.3rem;padding:0}
+.stepper input{text-align:center;font-weight:700;font-size:1.15rem}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--soft);text-decoration:underline;text-underline-offset:3px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.result{background:var(--sheet);border-radius:6px;padding:20px 18px;border-top:6px solid var(--share-a)}
+.big{font-size:clamp(2rem,10vw,3rem);font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.kana{color:var(--soft);font-size:.9rem;min-height:1.5em}
+.bar{display:flex;height:34px;margin:14px 0 6px;gap:2px}
+.bar i{display:block;min-width:0;background:var(--share-b)}
+.bar i:first-child{background:var(--share-a)}
+.bar i.fee{background:repeating-linear-gradient(135deg,var(--stamp) 0 3px,transparent 3px 7px);min-width:4px}
+.key{font-size:.8rem;color:var(--soft);display:flex;justify-content:space-between;gap:10px}
+dl{margin:16px 0}
+dl div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--rule)}
+dt{min-width:0;overflow-wrap:anywhere}
+dd{margin:0;font-variant-numeric:tabular-nums;white-space:nowrap}
+dl .sum{font-weight:700}
+.minus{color:var(--stamp)}
+.note{font-size:.85rem;color:var(--soft);margin:0 0 16px}
+.acts{display:grid;gap:8px;grid-template-columns:1fr 1fr}
+.msg{font-size:.85rem;min-height:1.6em;margin:8px 0 0}
+#out{width:100%;height:150px;margin-top:8px;font:inherit;font-size:.85rem;color:inherit;background:var(--field);border:1px solid var(--rule);border-radius:4px;padding:8px}
+</style>
+</head>
+<body>
+<main>
+<h1>Godius 分配計算機</h1>
+<p class="lead">取引板の手数料を引いて、パーティで等分します。</p>
+<div class="cols">
+<form id="form" autocomplete="off">
+  <section>
+    <h2>売ったアイテム</h2>
+    <div id="items"></div>
+    <button type="button" id="addItem">アイテムを追加</button>
+  </section>
+  <section>
+    <h2>拾ったときの人数</h2>
+    <div class="stepper">
+      <button type="button" id="less" aria-label="1人減らす">−</button>
+      <input id="n" inputmode="numeric" aria-label="人数(出品者を含む)">
+      <button type="button" id="more" aria-label="1人増やす">+</button>
+    </div>
+    <p class="note" style="margin:6px 0 0">出品者も含めた人数</p>
+    <details><summary>名前を入れる(任意)</summary><div class="grid2" id="names"></div></details>
+  </section>
+  <section>
+    <details id="opt"><summary>手数料と端数の設定</summary>
+      <div class="grid2">
+        <div><label for="r1">出品手数料(%)</label><input id="r1" class="num" inputmode="decimal"></div>
+        <div><label for="r2">売却手数料(%)</label><input id="r2" class="num" inputmode="decimal"></div>
+        <div><label for="rm">手数料の端数</label><select id="rm"><option value="floor">切り捨て</option><option value="ceil">切り上げ</option><option value="round">四捨五入</option></select></div>
+        <div><label for="unit">分配額の単位</label><select id="unit"><option value="1">1</option><option value="100">100</option><option value="1000">1,000</option><option value="10000">1万</option></select></div>
+      </div>
+    </details>
+    <button type="button" class="plain" id="reset">入力をすべて消す</button>
+  </section>
+</form>
+
+<div class="result">
+  <h2>1人に渡す額</h2>
+  <div class="big" id="share" aria-live="polite">0</div>
+  <div class="kana" id="kana"></div>
+  <div class="bar" id="bar" aria-hidden="true"></div>
+  <div class="key"><span>左端が出品者、続いて各メンバー</span><span>斜線は手数料</span></div>
+  <dl id="list"></dl>
+  <p class="note" id="note"></p>
+  <div class="acts">
+    <button type="button" class="main" id="copyText">結果をコピー</button>
+    <button type="button" id="copyLink">リンクをコピー</button>
+  </div>
+  <p class="msg" id="msg" role="status"></p>
+  <textarea id="out" readonly hidden aria-label="コピー用テキスト"></textarea>
+</div>
+</div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const MAX = 1e12, MAXN = 50, KEY = "godius-split";
+const fresh = () => ({items:[{name:"",price:"",past:[]}], n:4, names:[], r1:"1", r2:"5", rm:"floor", unit:1});
+let s = fresh();
+
+/* ---------- 計算 ---------- */
+// 「150万」「1億2000万」「1,500,000」や全角数字を整数にする。空欄は0、読めなければ null
+function parse(v){
+  let t = String(v).normalize("NFKC").replace(/[,\s、]/g,"");
+  if(!t) return 0;
+  const m = t.match(/^(?:(\d+(?:\.\d+)?)億)?(?:(\d+(?:\.\d+)?)万)?(\d+(?:\.\d+)?)?$/);
+  if(!m) return null;
+  const x = Math.round((+m[1]||0)*1e8 + (+m[2]||0)*1e4 + (+m[3]||0));
+  return x <= MAX ? x : null;
+}
+function rate(v){
+  const x = parseFloat(String(v).normalize("NFKC"));
+  return x >= 0 && x <= 100 ? Math.round(x*100) : 0;   // 0.01%単位の整数
+}
+function calc(s){
+  const fee = (p,r) => Math[s.rm](p*r/10000);
+  const r1 = rate(s.r1), r2 = rate(s.r2);
+  let gross=0, list=0, sale=0;
+  for(const it of s.items){
+    const p = parse(it.price)||0;
+    gross += p; list += fee(p,r1); sale += fee(p,r2);
+    for(const q of it.past) list += fee(parse(q)||0,r1);
+  }
+  const net = gross-list-sale;
+  const share = net>0 ? Math.floor(net/s.n/s.unit)*s.unit : 0;
+  return {gross,list,sale,net,share,keep:net-share*(s.n-1),rest:net-share*s.n};
+}
+const fmt = x => x.toLocaleString("ja-JP");
+function man(x){
+  if(x<1e4) return "";
+  const o=Math.floor(x/1e8), m=Math.floor(x%1e8/1e4), r=x%1e4;
+  return (o?fmt(o)+"億":"")+(m?fmt(m)+"万":"")+(r?fmt(r):"");
+}
+
+/* ---------- 画面 ---------- */
+function el(tag, props={}, ...kids){
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids); return e;
+}
+let uid = 0;
+function priceField(label, get, set, remove){
+  const id = "p"+(uid++);
+  const inp = el("input",{id,className:"num",inputMode:"decimal",value:get(),placeholder:"0"});
+  const read = el("div",{className:"read"});
+  const show = () => {
+    const x = parse(inp.value);
+    read.classList.toggle("err", x===null);
+    read.textContent = x===null ? "数字を確認してください(上限1兆)" : x ? fmt(x)+(man(x)?"("+man(x)+")":"") : "";
+  };
+  const upd = () => { set(inp.value); show(); draw(); };
+  inp.oninput = upd;
+  const manBtn = el("button",{type:"button",textContent:"×1万"});
+  manBtn.setAttribute("aria-label", label+"を1万倍する");
+  manBtn.onclick = () => { const x=parse(inp.value); if(x && x*1e4<=MAX){ inp.value=fmt(x*1e4); upd(); } };
+  const row = el("div",{className:"price"},inp,manBtn);
+  if(remove){ const b=el("button",{type:"button",textContent:"削除"}); b.onclick=remove; row.append(b); }
+  show();
+  return el("div",{className:"field"}, el("label",{htmlFor:id,textContent:label}), row, read);
+}
+function drawItems(){
+  $("items").replaceChildren(...s.items.map((it,i)=>{
+    const box = el("div",{className:"item"});
+    const id="nm"+(uid++);
+    const nm = el("input",{id,value:it.name,maxLength:40,placeholder:"アイテム"+(i+1)});
+    nm.oninput = () => { it.name=nm.value; draw(); };
+    box.append(
+      el("div",{className:"field"}, el("label",{htmlFor:id,textContent:"アイテム名(任意)"}), nm),
+      priceField("売れた提示額", ()=>it.price, v=>it.price=v));
+    it.past.forEach((q,k)=>box.append(priceField("売れなかった出品 "+(k+1)+" の提示額", ()=>it.past[k], v=>it.past[k]=v,
+      ()=>{ it.past.splice(k,1); drawItems(); draw(); })));
+    const re = el("button",{type:"button",className:"plain",textContent:"売れずに出し直した分を足す"});
+    re.onclick = () => { if(it.past.length<20){ it.past.push(""); drawItems(); draw(); } };
+    const row = el("div",{className:"row"},re);
+    if(s.items.length>1){
+      const del = el("button",{type:"button",className:"plain",textContent:"このアイテムを削除"});
+      del.onclick = () => { s.items.splice(i,1); drawItems(); draw(); };
+      row.append(del);
+    }
+    box.append(row); return box;
+  }));
+}
+function drawNames(){
+  $("names").replaceChildren(...Array.from({length:s.n},(_,i)=>{
+    const id="mem"+i;
+    const inp = el("input",{id,value:s.names[i]||"",maxLength:20});
+    inp.oninput = () => { s.names[i]=inp.value; draw(); };
+    return el("div",{}, el("label",{htmlFor:id,textContent:i?"メンバー"+(i+1):"出品者"}), inp);
+  }));
+}
+function line(k,v,c="",minus=false){
+  return el("div",{className:c}, el("dt",{textContent:k}), el("dd",{textContent:v,className:minus?"minus":""}));
+}
+const seller = () => (s.names[0]||"").trim() || "出品者";
+const others = () => s.names.slice(1,s.n).map(x=>(x||"").trim()).filter(Boolean);
+function draw(){
+  const c = calc(s);
+  $("share").textContent = fmt(c.share);
+  $("kana").textContent = man(c.share);
+  const bar=[];
+  if(c.net>0){
+    const w=(v,cl)=>{const i=el("i",{className:cl||""}); i.style.flex=v+" 1 0"; bar.push(i);};
+    w(c.keep); for(let i=1;i<s.n;i++) w(c.share);
+    if(c.list+c.sale) w(c.list+c.sale,"fee");
+  }
+  $("bar").replaceChildren(...bar);
+  $("list").replaceChildren(
+    line("売れた額",fmt(c.gross)),
+    line("出品手数料","−"+fmt(c.list),"",c.list>0),
+    line("売却手数料","−"+fmt(c.sale),"",c.sale>0),
+    line("分ける額",fmt(c.net),"sum"),
+    line(seller()+"の取り分",fmt(c.keep)),
+    ...Array.from({length:s.n-1},(_,i)=>(s.names[i+1]||"").trim()).filter(Boolean).map(x=>line(x+"へ渡す",fmt(c.share))));
+  $("note").textContent = c.net<0 ? "手数料が売れた額を上回っています。渡す額は0で、不足分は出品者の負担です。"
+    : c.rest>0 ? "割り切れない "+fmt(c.rest)+" は、手数料を立て替えた出品者の取り分に入れています。" : "";
+  $("msg").textContent=""; $("out").hidden=true;
+  try{ localStorage.setItem(KEY,JSON.stringify(s)); }catch(e){}
+}
+function drawAll(){
+  $("n").value=s.n; $("r1").value=s.r1; $("r2").value=s.r2; $("rm").value=s.rm; $("unit").value=s.unit;
+  drawItems(); drawNames(); draw();
+}
+
+/* ---------- 共有 ---------- */
+function text(){
+  const c=calc(s), o=["【Godius 分配】"];
+  s.items.forEach((it,i)=>{ const p=parse(it.price); if(p) o.push((it.name.trim()||"アイテム"+(i+1))+": "+fmt(p)); });
+  o.push("手数料: −"+fmt(c.list+c.sale)+"(出品 "+fmt(c.list)+" / 売却 "+fmt(c.sale)+")","分ける額: "+fmt(c.net),
+    s.n+"人で分配 → 1人 "+fmt(c.share), seller()+"の取り分: "+fmt(c.keep));
+  if(others().length) o.push("渡す相手: "+others().join("、"));
+  return o.join("\n");
+}
+function link(){
+  const b=btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({...s,names:s.names.slice(0,s.n)}))));
+  return location.href.split("#")[0]+"#"+b.replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+async function copy(t,done){
+  try{ await navigator.clipboard.writeText(t); $("msg").textContent=done; $("out").hidden=true; }
+  catch(e){ $("out").hidden=false; $("out").value=t; $("out").select(); $("msg").textContent="自動でコピーできませんでした。下の文字を選んでコピーしてください。"; }
+}
+// 外から来たデータ(リンク・保存分)は形を確かめてから使う
+function clean(d){
+  const f=fresh(), str=(v,l)=>typeof v==="string"?v.slice(0,l):"";
+  if(!d||typeof d!=="object") return f;
+  if(Array.isArray(d.items)&&d.items.length) f.items=d.items.slice(0,50).map(i=>({name:str(i&&i.name,40),price:str(i&&i.price,30),
+    past:Array.isArray(i&&i.past)?i.past.slice(0,20).map(q=>str(q,30)):[]}));
+  if(Number.isInteger(d.n)&&d.n>=1&&d.n<=MAXN) f.n=d.n;
+  if(Array.isArray(d.names)) f.names=d.names.slice(0,MAXN).map(x=>str(x,20));
+  if(typeof d.r1==="string") f.r1=str(d.r1,6);
+  if(typeof d.r2==="string") f.r2=str(d.r2,6);
+  if(["floor","ceil","round"].includes(d.rm)) f.rm=d.rm;
+  if([1,100,1000,10000].includes(d.unit)) f.unit=d.unit;
+  return f;
+}
+function load(){
+  const h=location.hash.slice(1);
+  if(h) try{
+    const b=atob(h.replace(/-/g,"+").replace(/_/g,"/"));
+    s=clean(JSON.parse(new TextDecoder().decode(Uint8Array.from(b,c=>c.charCodeAt(0)))));
+    history.replaceState(null,"",location.pathname+location.search);
+    return;
+  }catch(e){}
+  try{ s=clean(JSON.parse(localStorage.getItem(KEY))); }catch(e){}
+}
+
+/* ---------- 操作 ---------- */
+function setN(v){ s.n=Math.min(MAXN,Math.max(1,v||1)); $("n").value=s.n; drawNames(); draw(); }
+$("less").onclick=()=>setN(s.n-1);
+$("more").onclick=()=>setN(s.n+1);
+$("n").oninput=()=>{ const v=parseInt($("n").value.normalize("NFKC"),10); if(v>=1&&v<=MAXN){ s.n=v; drawNames(); draw(); } };
+$("n").onblur=()=>setN(parseInt($("n").value.normalize("NFKC"),10)||s.n);
+$("addItem").onclick=()=>{ if(s.items.length<50){ s.items.push({name:"",price:"",past:[]}); drawItems(); draw(); } };
+for(const k of ["r1","r2"]) $(k).oninput=()=>{ s[k]=$(k).value; draw(); };
+$("rm").onchange=()=>{ s.rm=$("rm").value; draw(); };
+$("unit").onchange=()=>{ s.unit=+$("unit").value; draw(); };
+$("reset").onclick=()=>{ if(confirm("入力をすべて消しますか?")){ s=fresh(); drawAll(); } };
+$("form").onsubmit=e=>e.preventDefault();
+$("copyText").onclick=()=>copy(text(),"結果をコピーしました。チャットに貼り付けられます。");
+$("copyLink").onclick=()=>copy(link(),"リンクをコピーしました。開くと同じ計算が表示されます。");
+window.addEventListener("hashchange",()=>{ load(); drawAll(); });
+load(); drawAll();
+</script>
+</body>
+</html>
